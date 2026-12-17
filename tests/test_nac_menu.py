@@ -148,6 +148,28 @@ if [ -f "$BOX/ls-output" ]; then cat "$BOX/ls-output"; else echo 'drwx------ 2 0
         self.assertFalse(self.actions())
         self.assertFalse(self.backups.exists())
 
+    def test_firmware_stop_precedes_actions(self):
+        metadata = self.box/'os-release'
+        line = b'BUILD_ID="NAC_SOC_SYS_44.07.33.32_NAC#1-230821"\n'
+        metadata.write_bytes(line)
+        self.assertIn('все четыре пакета проверены', self.run_menu(args=['--verify']))
+        for args in [[], ['--check'], ['--undo']]:
+            output = self.run_menu('3\nP\n', args=args, fail=True)
+            self.assertIn('STOP FW_ONE', output)
+            self.assertNotIn('Выберите один', output)
+        self.assertEqual(metadata.read_bytes(), line)
+        self.assertFalse(self.actions())
+        self.assertFalse(self.backups.exists())
+
+    def test_alternate_format_still_checks_each_package(self):
+        (self.box/'os-release').write_bytes(
+            b'NAME="WAVE_W4_NAC Linux"\r\n BUILD_ID = NAC_SOC_SYS_44.07.33.32_NAC#1-230821 \r\n')
+        (self.box/'blocked-3').touch()
+        self.assertIn('недоступен', self.run_menu(args=['--check']))
+        self.run_menu('3\nP\n', fail=True)
+        self.assertFalse(self.actions())
+        self.assertFalse(self.backups.exists())
+
     def test_sha256_missing_broken_and_manifest_replaced(self):
         path = self.bin/'sha256sum'
         path.rename(self.bin/'real_sha')

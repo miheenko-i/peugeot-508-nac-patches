@@ -8,13 +8,13 @@ die(){ printf 'STOP · %s\n' "$*" >&2; exit 1; }
 choose(){
     case "$1" in
         1) id=06-cluster; title='Карта телефона в «Навигации» · 06 CIROCCO'
-           pin=e8e3d9a41c3886f755ef5599e8089940113950f0bffee9c977680b51e57b6aaf ;;
+           pin=966b57cd7d7a95586de61749d5b6fb30db89e47e4424c6ae5a0acae5f94a6184 ;;
         2) id=mini-map; title='Мини-карта в «Персональном» · нужен 06'
-           pin=0c2c5edfcbb5d88643774580912b415cc82029a165d38974cea2188e026787a9 ;;
+           pin=8317429f071038f628796f3e8104a6e4988bde7fdaea7d9480a808dcacc20203 ;;
         3) id=drag; title='CarPlay · перемещение одним пальцем'
-           pin=d0dfe4fcb0587b14f37ee074111d754f26c55986160a2b0d975a3ecfe39243d7 ;;
+           pin=3c5beff9943fd88bed89bddb30a8c172c0bc400e2d6fd0680cb62a45e68625c2 ;;
         4) id=pinch; title='CarPlay · щипок · нужны 1920×720 и перетаскивание'
-           pin=30dc31e34e79be7198fff3906a2a95d99d959b24ed16af60940cfd648d4d3782 ;;
+           pin=ff626c08c8c130b7e5e7d1f3228bee761d71d0c93bd53c79093616ecb13cd09a ;;
         *) die 'Выберите один номер от 1 до 4.' ;;
     esac
     src=$root/patches/$id
@@ -180,12 +180,51 @@ for i in 1 2 3 4; do
     choose "$i"
     verify_files "$src" || die "Не совпали файлы $id. Заново скопируйте комплект в двоичном режиме."
 done
-echo 'NAC_508 v1.2.1'
+echo 'NAC_508 v1.2.2'
 echo 'Peugeot 508 · все четыре пакета проверены'
 [ "$action" != verify ] || exit 0
 [ "$(id -u)" = 0 ] && [ "$(uname -m)" = armv7l ] || die 'Меню запускают в терминале NAC с правами администратора.'
-grep -Fxq 'BUILD_ID="NAC_SOC_SYS_44.07.33.32_NAC#1-230821"' /etc/os-release &&
-grep -q WAVE_W4_NAC /etc/os-release || die 'Ожидается NAC Wave 4 с 44.07.33.32_NAC#1-230821.'
+# BEGIN NAC firmware check (tools/start.py). Treat os-release only as data.
+check_firmware(){
+    if [ ! -f /etc/os-release ] || [ ! -r /etc/os-release ] || [ ! -s /etc/os-release ]; then
+        echo 'STOP FW_READ · /etc/os-release пуст или недоступен.' >&2
+        return 1
+    fi
+    status=$(LC_ALL=C awk '
+    BEGIN { id="NAC_SOC_SYS_44.07.33.32_NAC#1-230821"; sq=sprintf("%c",39) }
+    {
+        sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "")
+        if ($0 == "" || /^#/) next
+        lines++
+        if (/^BUILD_ID([ \t=]|$)/) {
+            ids++
+            if (!sub(/^BUILD_ID[ \t]*=[ \t]*/, "")) next
+            if ($0 == id || $0 == "\"" id "\"" || $0 == sq id sq) exact=1
+            next
+        }
+        sub(/[ \t]+#.*/, "")
+        if (/(^|[^A-Za-z0-9_])WAVE_W4_NAC([^A-Za-z0-9_]|$)/ &&
+            (/^(NAME|PRETTY_NAME|ID|ID_LIKE|VERSION|VERSION_ID|VARIANT|VARIANT_ID|MACHINE)[ \t]*=/ ||
+             /^WAVE_W4_NAC([ \t"]|$)/)) wave=1
+        gsub(/WAVE_W4_NAC/, "")
+        if (/WAVE_W[0-9]+_NAC/) other=1
+    }
+    END {
+        if (!ids) print "FW_ID · В /etc/os-release нет BUILD_ID."
+        else if (ids > 1) print "FW_DUP · Найдено несколько строк BUILD_ID."
+        else if (lines == 1) print "FW_ONE · В /etc/os-release только BUILD_ID. Проверьте оригинал файла."
+        else if (!exact) print "FW_BUILD · Не подтверждена сборка 44.07.33.32_NAC#1-230821."
+        else if (other) print "FW_MODEL · Указано другое поколение NAC."
+        else if (!wave) print "FW_WAVE · Нет подтверждения Wave 4 (WAVE_W4_NAC)."
+        else print "OK"
+    }' /etc/os-release) || status=
+    [ "$status" = OK ] && return 0
+    [ -n "$status" ] || status='FW_READ · Ошибка чтения /etc/os-release или запуска awk.'
+    printf 'STOP %s\n' "$status" >&2
+    return 1
+}
+# END NAC firmware check
+check_firmware || exit 1
 case "$action" in install) echo 'УСТАНОВКА' ;; undo) echo 'ОТКАТ' ;; check) echo 'ПРОВЕРКА' ;; esac
 for i in 1 2 3 4; do
     choose "$i"

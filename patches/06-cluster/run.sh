@@ -19,8 +19,47 @@ op=${1:-check}
 [ "$#" -le 1 ] || die 'check | install | undo'
 case "$op" in check|install|undo) ;; *) die 'check | install | undo';; esac
 [ "$(id -u)" = 0 ] && [ "$(uname -m)" = armv7l ] || die 'NAC ARM / root'
-grep -Fxq 'BUILD_ID="NAC_SOC_SYS_44.07.33.32_NAC#1-230821"' /etc/os-release &&
-grep -q WAVE_W4_NAC /etc/os-release || die 'firmware'
+# BEGIN NAC firmware check (tools/start.py). Treat os-release only as data.
+check_firmware(){
+    if [ ! -f /etc/os-release ] || [ ! -r /etc/os-release ] || [ ! -s /etc/os-release ]; then
+        echo 'STOP FW_READ · /etc/os-release пуст или недоступен.' >&2
+        return 1
+    fi
+    status=$(LC_ALL=C awk '
+    BEGIN { id="NAC_SOC_SYS_44.07.33.32_NAC#1-230821"; sq=sprintf("%c",39) }
+    {
+        sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "")
+        if ($0 == "" || /^#/) next
+        lines++
+        if (/^BUILD_ID([ \t=]|$)/) {
+            ids++
+            if (!sub(/^BUILD_ID[ \t]*=[ \t]*/, "")) next
+            if ($0 == id || $0 == "\"" id "\"" || $0 == sq id sq) exact=1
+            next
+        }
+        sub(/[ \t]+#.*/, "")
+        if (/(^|[^A-Za-z0-9_])WAVE_W4_NAC([^A-Za-z0-9_]|$)/ &&
+            (/^(NAME|PRETTY_NAME|ID|ID_LIKE|VERSION|VERSION_ID|VARIANT|VARIANT_ID|MACHINE)[ \t]*=/ ||
+             /^WAVE_W4_NAC([ \t"]|$)/)) wave=1
+        gsub(/WAVE_W4_NAC/, "")
+        if (/WAVE_W[0-9]+_NAC/) other=1
+    }
+    END {
+        if (!ids) print "FW_ID · В /etc/os-release нет BUILD_ID."
+        else if (ids > 1) print "FW_DUP · Найдено несколько строк BUILD_ID."
+        else if (lines == 1) print "FW_ONE · В /etc/os-release только BUILD_ID. Проверьте оригинал файла."
+        else if (!exact) print "FW_BUILD · Не подтверждена сборка 44.07.33.32_NAC#1-230821."
+        else if (other) print "FW_MODEL · Указано другое поколение NAC."
+        else if (!wave) print "FW_WAVE · Нет подтверждения Wave 4 (WAVE_W4_NAC)."
+        else print "OK"
+    }' /etc/os-release) || status=
+    [ "$status" = OK ] && return 0
+    [ -n "$status" ] || status='FW_READ · Ошибка чтения /etc/os-release или запуска awk.'
+    printf 'STOP %s\n' "$status" >&2
+    return 1
+}
+# END NAC firmware check
+check_firmware || exit 1
 case "$(cat /sys/class/graphics/fb0/mode)" in U:1920x720p-*) ;; *) die 'physical display';; esac
 ro && grep -q '^tmpfs /tmp tmpfs rw,' /proc/mounts || die 'mounts'
 sha256sum -c SHA256SUMS >/dev/null || die 'package checksum'

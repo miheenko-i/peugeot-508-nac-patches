@@ -15,10 +15,10 @@ from datetime import datetime
 # SHA256SUMS covers the full NAC payload, including its own README and run.sh.
 # The desktop launcher itself is shipped next to it and never runs on the NAC.
 MANIFESTS = {
-    '06-cluster': 'e8e3d9a41c3886f755ef5599e8089940113950f0bffee9c977680b51e57b6aaf',
-    'mini-map': '0c2c5edfcbb5d88643774580912b415cc82029a165d38974cea2188e026787a9',
-    'drag': 'd0dfe4fcb0587b14f37ee074111d754f26c55986160a2b0d975a3ecfe39243d7',
-    'pinch': '30dc31e34e79be7198fff3906a2a95d99d959b24ed16af60940cfd648d4d3782',
+    '06-cluster': '966b57cd7d7a95586de61749d5b6fb30db89e47e4424c6ae5a0acae5f94a6184',
+    'mini-map': '8317429f071038f628796f3e8104a6e4988bde7fdaea7d9480a808dcacc20203',
+    'drag': '3c5beff9943fd88bed89bddb30a8c172c0bc400e2d6fd0680cb62a45e68625c2',
+    'pinch': 'ff626c08c8c130b7e5e7d1f3228bee761d71d0c93bd53c79093616ecb13cd09a',
 }
 NAMES = {
     '06-cluster': '06 · Навигация на щитке CIROCCO',
@@ -41,11 +41,52 @@ EXTRA_06 = (
     'etc/systemd/system/oip-pi-dipo.service.d/zz-nacu-preload.conf',
     'etc/systemd/system/navapp.service.d/nacu06-nomap.conf',
 )
+# The standalone ZIPs also need this check before the first SSH transfer.
+FIRMWARE = r"""# BEGIN NAC firmware check (tools/start.py). Treat os-release only as data.
+check_firmware(){
+    if [ ! -f /etc/os-release ] || [ ! -r /etc/os-release ] || [ ! -s /etc/os-release ]; then
+        echo 'STOP FW_READ · /etc/os-release пуст или недоступен.' >&2
+        return 1
+    fi
+    status=$(LC_ALL=C awk '
+    BEGIN { id="NAC_SOC_SYS_44.07.33.32_NAC#1-230821"; sq=sprintf("%c",39) }
+    {
+        sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "")
+        if ($0 == "" || /^#/) next
+        lines++
+        if (/^BUILD_ID([ \t=]|$)/) {
+            ids++
+            if (!sub(/^BUILD_ID[ \t]*=[ \t]*/, "")) next
+            if ($0 == id || $0 == "\"" id "\"" || $0 == sq id sq) exact=1
+            next
+        }
+        sub(/[ \t]+#.*/, "")
+        if (/(^|[^A-Za-z0-9_])WAVE_W4_NAC([^A-Za-z0-9_]|$)/ &&
+            (/^(NAME|PRETTY_NAME|ID|ID_LIKE|VERSION|VERSION_ID|VARIANT|VARIANT_ID|MACHINE)[ \t]*=/ ||
+             /^WAVE_W4_NAC([ \t"]|$)/)) wave=1
+        gsub(/WAVE_W4_NAC/, "")
+        if (/WAVE_W[0-9]+_NAC/) other=1
+    }
+    END {
+        if (!ids) print "FW_ID · В /etc/os-release нет BUILD_ID."
+        else if (ids > 1) print "FW_DUP · Найдено несколько строк BUILD_ID."
+        else if (lines == 1) print "FW_ONE · В /etc/os-release только BUILD_ID. Проверьте оригинал файла."
+        else if (!exact) print "FW_BUILD · Не подтверждена сборка 44.07.33.32_NAC#1-230821."
+        else if (other) print "FW_MODEL · Указано другое поколение NAC."
+        else if (!wave) print "FW_WAVE · Нет подтверждения Wave 4 (WAVE_W4_NAC)."
+        else print "OK"
+    }' /etc/os-release) || status=
+    [ "$status" = OK ] && return 0
+    [ -n "$status" ] || status='FW_READ · Ошибка чтения /etc/os-release или запуска awk.'
+    printf 'STOP %s\n' "$status" >&2
+    return 1
+}
+# END NAC firmware check"""
 GUARD = """set -eu
 [ "$(id -u)" = 0 ] && [ "$(uname -m)" = armv7l ] &&
-grep -Fxq 'BUILD_ID="NAC_SOC_SYS_44.07.33.32_NAC#1-230821"' /etc/os-release &&
-grep -q WAVE_W4_NAC /etc/os-release &&
-grep -q '^tmpfs /tmp tmpfs rw,' /proc/mounts || { echo 'STOP NAC / firmware / tmpfs' >&2; exit 10; }
+grep -q '^tmpfs /tmp tmpfs rw,' /proc/mounts || { echo 'STOP NAC / tmpfs' >&2; exit 10; }
+""" + FIRMWARE + """
+check_firmware || exit 10
 """
 STAGE = r"""
 d=$(mktemp -d /tmp/p508pc.XXXXXX)
