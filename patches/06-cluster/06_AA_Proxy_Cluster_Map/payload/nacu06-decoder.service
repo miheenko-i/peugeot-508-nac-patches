@@ -1,0 +1,25 @@
+# NAC UNCHAINED - 06 AA Proxy Cluster Map (feature 06-aa-cluster-map)
+# The decoder of the phone's cluster picture, for as long as the NAC is on:
+# H.264 from our library in the Android Auto service -> frames for the
+# display program (nacu06-clustermap.service). A process of its own, so that
+# nothing here can touch the Android Auto service. If it ends (the hardware
+# decoder stalled three times within a minute), it is started again.
+# Log: /tmp/nacu06-dec.log (the run before: /tmp/nacu06-dec.log.1)
+[Unit]
+Description=NAC UNCHAINED 06: decoder of the phone's cluster picture
+ConditionPathExists=!/run/prohibit_service_start
+After=dlt.service
+
+[Service]
+# /opt is mounted by the stock early-init in the background: wait for our file
+# instead of checking it once (bench 20.11)
+ExecStart=/bin/sh -c 'until test -e /opt/nac-unchained/features/06-aa-cluster-map/cluster-run.sh; do usleep 100000; done; exec /bin/sh /opt/nac-unchained/features/06-aa-cluster-map/cluster-run.sh decoder'
+# the decoder ends by itself on SIGTERM and frees the hardware decoder (its own
+# alarm ends a cleanup that hangs after 15 s)
+TimeoutStopSec=20
+StandardOutput=null
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

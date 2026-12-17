@@ -1,0 +1,30 @@
+# NAC UNCHAINED - 06 AA Proxy Cluster Map (feature 06-aa-cluster-map)
+# The decoder of the CarPlay cluster picture, for as long as the NAC is on:
+# H.264 from our library in the CarPlay service (libnacu06cpalt.so) -> frames
+# for the display program (nacu06-clustermap.service). A process of its own,
+# decoding on the processor (one thread, lower priority): nothing here can
+# touch the CarPlay service. For the time of a CarPlay session it puts its own
+# frame file under the display program's name and gives the name back after
+# it. Installed only with CARPLAY=1 in the config.
+# Log: /tmp/nacu06-cpdec.log (the run before: /tmp/nacu06-cpdec.log.1)
+[Unit]
+Description=NAC UNCHAINED 06: decoder of the iPhone's cluster picture (CarPlay)
+ConditionPathExists=!/run/prohibit_service_start
+After=dlt.service
+
+[Service]
+# /opt is mounted by the stock early-init in the background: wait for our file
+# instead of checking it once (bench 20.11)
+ExecStart=/bin/sh -c 'until test -e /opt/nac-unchained/features/06-aa-cluster-map/cluster-run.sh; do usleep 100000; done; exec /bin/sh /opt/nac-unchained/features/06-aa-cluster-map/cluster-run.sh cpdecoder'
+# however the program ends: the Android Auto decoder's frame file is back
+# under its name (the program does it itself when it ends in order)
+ExecStopPost=-/bin/sh -c '/opt/nac-unchained/features/06-aa-cluster-map/nacu06-cpdec --restore --frame /tmp/nacu06-cluster-frame >> /tmp/nacu06-cpdec.log 2>&1'
+Nice=5
+# on SIGTERM the program lets the cluster go first (2.5 s), then ends
+TimeoutStopSec=10
+StandardOutput=null
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

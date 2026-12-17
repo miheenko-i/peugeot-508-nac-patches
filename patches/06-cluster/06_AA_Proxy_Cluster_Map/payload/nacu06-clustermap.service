@@ -1,0 +1,21 @@
+# NAC UNCHAINED - 06 AA Proxy Cluster Map (feature 06-aa-cluster-map)
+# Runs nacu06-clustermap for as long as the NAC is on: the picture the phone
+# draws for the cluster goes on the instrument cluster while a phone session
+# lasts; without a session the cluster shows the NAC map as always.
+# Settings: /opt/nac-unchained/features/06-aa-cluster-map/config
+# Log: /tmp/nacu06-clustermap.log (started again past 1 MB)
+[Unit]
+Description=NAC UNCHAINED 06: the phone's cluster picture on the instrument cluster
+ConditionPathExists=!/run/prohibit_service_start
+After=dlt.service
+
+[Service]
+ExecStart=/bin/sh -c 'until test -e /opt/nac-unchained/features/06-aa-cluster-map/cluster-run.sh; do usleep 100000; done; exec /bin/sh /opt/nac-unchained/features/06-aa-cluster-map/cluster-run.sh display'
+# however the program ends: no flag left for the navigation hook
+ExecStopPost=-/bin/rm -f /tmp/nacu06-nomap
+StandardOutput=null
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

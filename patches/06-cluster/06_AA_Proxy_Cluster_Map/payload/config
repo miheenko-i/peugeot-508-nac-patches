@@ -1,0 +1,128 @@
+# NAC UNCHAINED - 06 AA Proxy Cluster Map - settings
+# (shell syntax, read by feature-apply.sh and cluster-run.sh). After a change:
+#   sh /opt/nac-unchained/features/06-aa-cluster-map/feature-apply.sh
+#   and a reboot of the NAC, the phone unplugged.
+# PICTURE alone needs no reboot: it takes effect with the next phone session
+# (unplug the phone and plug it in again). The display program is never
+# restarted on a NAC that runs (13.12): when a program closes its file of the
+# NAC's picture converter, the kernel may free picture memory of other programs.
+CONFIG_VERSION=2
+
+# What the phone is told about the cluster display, words "name=number":
+#   height_margin, width_margin  the phone draws only into the middle of its
+#                                800x480 frame (124 -> 800x356, rows 62...417)
+#   inset_top, inset_bottom, inset_left, inset_right
+#                                where the app must not put its cards and its
+#                                car marker (the cluster's "brow", the dials)
+#   density                      size of everything the app draws. The apps
+#                                choose their layout by the width between the
+#                                side insets in dp (width * 160 / density):
+#                                Google Maps puts a big card on the right from
+#                                about 640 dp, Waze its two cards from about 1100
+#   theme                        0 as the phone decides, 1 light, 2 dark
+# Base-Cirocco (the "base4" of the bench, 02.12; the default since 03.12; for
+# the CIROCCO cluster): made for the maneuvers on the cluster's own navigation
+# widget (TURNS below). The phone draws its whole 800x480 frame; side insets of
+# 162 and density 130 = 586 dp, so Google Maps keeps its big card away; the part
+# shown (SRC_FULL) begins at row 80, which leaves the apps' own maneuver cards
+# above the picture - the maneuver is shown once, by the cluster's widget. The
+# arrival card stays.
+# The other bases are in the folder bases/ of the package: Base-Visteon (for a
+# cluster that shows all 480 rows of the frame) and the three before (cards of
+# the apps in the picture). install.sh puts a base in place of this file - it
+# asks which, or takes the name:
+#   sh 06_AA_Proxy_Cluster_Map/install.sh base=visteon
+# A word the library does not know or a number out of range: the whole line is
+# refused and the phone draws the whole 800x480 frame.
+PICTURE="inset_top=0 inset_bottom=8 inset_left=162 inset_right=162 density=130 theme=2"
+
+# The part of the phone's picture shown in the cluster's full view (800x354;
+# the 354 is FULL_HEIGHT below): X,Y,WIDTH,HEIGHT (X and WIDTH multiples of 8,
+# Y and HEIGHT even), inside the phone's 800x480 frame. Base-Cirocco: the rows
+# 80...475, made smaller to fit the height. Change it together with PICTURE.
+SRC_FULL=0,80,800,396
+
+# The rows of the cluster's 800x480 frame the picture takes in the full view,
+# counted from the top: an even number 16...480 (the display program v1.9).
+# 354 is how much of the frame the CIROCCO cluster shows in that view. On a
+# cluster that shows the frame further down (Visteon: the NAC's own map reaches
+# row 476 at least) 354 leaves a dark strip under the picture - there set it
+# to what that cluster shows, up to 480, and SRC_FULL with it (0,0,800,480: the
+# phone's whole frame, not made smaller; then PICTURE too, by what its dials
+# leave free). Base-Visteon of the package is this file with these two lines
+# so. Anything that is not such a number is taken as 354
+# (feature-apply.sh --status says so).
+FULL_HEIGHT=354
+
+# The part shown in the "personal" view (a 366x260 window in the right dial):
+# the middle of the picture, so that the cards can be read. Empty = as SRC_FULL
+# (the whole picture made small).
+SRC_WINDOW=120,80,560,342
+
+# 0 = the picture is on the cluster also while Android Auto is on the main
+# screen (it is a picture of its own, not a copy of the screen);
+# 1 = only while Android Auto is NOT on the main screen (as feature 04).
+ONLY_OFF_SCREEN=0
+
+# 1 = no "Area not mapped" on the cluster while our picture is shown there: the
+# NAC navigation loads a small library that makes its street-name frame say
+# "map here" for that time (the NAC map keeps its text). 0 = stock.
+# Needs NAC 44.07.33.32. After a change: feature-apply.sh as above and a reboot.
+HIDE_UNMAPPED=1
+
+# The phone's maneuvers on the cluster's OWN navigation widget (the one the NAC
+# navigation uses for its route: arrow, distance, road, lanes, arrival line):
+#   17 = the phone is told protocol 1.7: the arrow, the distance, the road or
+#        the instruction as the phone words it, and with Google Maps also the
+#        lanes and the arrival line (time and distance to the destination)
+#   15 = the phone is asked as the NAC's own library asks (protocol 1.5): the
+#        arrow, the distance and the road; the exit of a roundabout in the
+#        NAC's interface language; no lanes, no arrival line
+#   0  = no maneuvers: the widget is left to the NAC, as before 03.12
+# Counts only with CLUSTER_PICTURE=1. Needs NAC 44.07.33.32 (the NAC navigation
+# loads a small library for it). After a change: feature-apply.sh as above and
+# a reboot.
+TURNS=17
+
+# Seconds between "the NAC window manager runs" and the start of the display
+# program. In that time the NAC navigation makes its own window on the cluster
+# and the cluster's frame buffer gets its final place in memory. 0 = at once
+# (the program then finds the new place by itself - for tests).
+# After a change: feature-apply.sh as above and a reboot.
+START_PAUSE=10
+
+# 1 = the phone's own cluster picture on the instrument cluster (the feature as
+# it is meant). 0 = the link alone: the phone is not told about a cluster display,
+# our decoder and our display program do not run, the navigation stays stock -
+# only the link between the phone and the NAC's Android Auto library stays.
+# 2 = the phone sends its cluster picture and our decoder decodes it, but nothing
+# is drawn on the cluster (no display program, the navigation stays stock).
+# For the search for what makes the NAC restart (bench 23.11). After a change:
+# feature-apply.sh as above; the phone gets it with its next connection.
+CLUSTER_PICTURE=1
+
+# CarPlay: 1 = the map of the iPhone on the instrument cluster too (the iPhone
+# draws a second screen for the cluster, as it does in cars with a display in
+# the cluster; Apple Maps draws its map there). A small library of ours in the
+# NAC's CarPlay service offers the iPhone that screen and hands its pictures
+# to a decoder of ours; the display program is the same one as for Android
+# Auto. CarPlay on the main screen stays as it is. 0 = CarPlay stays stock.
+# Counts only with CLUSTER_PICTURE=1. Needs NAC 44.07.33.32. After a change:
+# feature-apply.sh as above and a reboot.
+CARPLAY=1
+
+# What the iPhone is told about the cluster screen, words "name=number":
+#   sx, sy, sw, sh   the part of the 800x480 picture that is seen (the iPhone
+#                    keeps what matters inside it)
+#   w, h, pw, ph     the picture in pixels (800 480) and millimetres (196 118)
+#   fps              pictures a second at most (30)
+# Empty (the default) = the seen part is SRC_FULL above, the rest as named
+# here. A word the library does not know or numbers that do not fit: CarPlay
+# stays stock (the library says so in /tmp/nacu06-cpalt.log).
+CARPLAY_PICTURE=""
+
+# More options for nacu06-clustermap, e.g. EXTRA="--mode full".
+# Base-Cirocco: "--popup --src-popup X,Y,WIDTH,HEIGHT" - the picture is drawn
+# also in the cluster's pop-up view (the view without a map; by default the
+# cluster is not taken there), with this part of the phone's frame.
+EXTRA="--popup --src-popup 184,62,432,354"

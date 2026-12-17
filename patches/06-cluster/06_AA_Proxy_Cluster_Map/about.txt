@@ -1,0 +1,13 @@
+# NAC UNCHAINED - what install-all.sh and uninstall-all.sh show about this feature.
+# NAME = its name, INFO = one line on what it does, ALT = the number of a feature it
+# is never installed together with (an alternative). Nothing of this goes to the NAC's /opt.
+NAME=AA Proxy Cluster Map
+INFO=the phone's own navigation picture on the instrument cluster
+ALT=04
+# ASK... = the one question install-all.sh asks for this feature before it installs it; the
+# answer reaches install.sh in NACU_FEATURE_ANSWER (install.sh run alone from a terminal asks it itself).
+ASK=Which instrument cluster does the car have? It decides the look of the picture on it (the base).
+ASK_ANSWERS=1 2
+ASK_1=CIROCCO - the picture takes the upper 354 rows of the cluster's frame (Base-Cirocco)
+ASK_2=Visteon - the picture takes all 480 rows (Base-Visteon; not tried on a car yet)
+ASK_ENTER=the settings that are installed stay (the first time: 1)

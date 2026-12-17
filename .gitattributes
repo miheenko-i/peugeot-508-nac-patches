@@ -1,0 +1,10 @@
+* -text
+*.md text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.sha256 text eol=lf
+SHA256SUMS text eol=lf
+patches/06-cluster/06_AA_Proxy_Cluster_Map/** -text
+patches/06-cluster/_framework/** -text

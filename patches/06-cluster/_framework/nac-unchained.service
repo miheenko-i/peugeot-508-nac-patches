@@ -1,0 +1,21 @@
+# NAC UNCHAINED - framework service
+# Re-applies every installed NAC UNCHAINED feature at boot, so the hooks in
+# /etc come back even if /etc was restored. Payload lives in
+# /opt/nac-unchained (persistent). Written for systemd 204 (NAC W4).
+[Unit]
+Description=NAC UNCHAINED feature framework
+ConditionPathExists=!/run/prohibit_service_start
+DefaultDependencies=no
+After=systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# /opt is mounted by the stock early-init in the background - possibly after
+# this unit starts (bench 20.11: the framework was skipped at 3 s). So wait
+# for the file instead of checking it once.
+ExecStart=/bin/sh -c 'until test -e /opt/nac-unchained/boot-apply.sh; do usleep 100000; done; exec /bin/sh /opt/nac-unchained/boot-apply.sh'
+TimeoutStartSec=120
+
+[Install]
+WantedBy=basic.target
