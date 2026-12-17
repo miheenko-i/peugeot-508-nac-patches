@@ -8,25 +8,31 @@ die(){ printf 'STOP · %s\n' "$*" >&2; exit 1; }
 choose(){
     case "$1" in
         1) id=06-cluster; title='Карта телефона в «Навигации» · 06 CIROCCO'
-           pin=299d771e99835216878320a1fbc16a711a813fcd6e9754f6dc4af072f0e4a231 ;;
+           pin=e8e3d9a41c3886f755ef5599e8089940113950f0bffee9c977680b51e57b6aaf ;;
         2) id=mini-map; title='Мини-карта в «Персональном» · нужен 06'
-           pin=61eb561af4ae2b9be0aa0958cb76d1c36f5a27c08b37e52f6587c721b3e41964 ;;
+           pin=0c2c5edfcbb5d88643774580912b415cc82029a165d38974cea2188e026787a9 ;;
         3) id=drag; title='CarPlay · перемещение одним пальцем'
-           pin=3b4a3ce4da241b910c71c8e84ed4c9104afcd28a738e3c2a8e6b130715451198 ;;
+           pin=d0dfe4fcb0587b14f37ee074111d754f26c55986160a2b0d975a3ecfe39243d7 ;;
         4) id=pinch; title='CarPlay · щипок · нужны 1920×720 и перетаскивание'
-           pin=ecacf7f4bdf2528b6e44e09c0a9e2ebe0be2e95f9c17be138f41234564c8accd ;;
+           pin=30dc31e34e79be7198fff3906a2a95d99d959b24ed16af60940cfd648d4d3782 ;;
         *) die 'Выберите один номер от 1 до 4.' ;;
     esac
     src=$root/patches/$id
+}
+
+# Check the pinned digest directly. Some NAC shells have no command builtin.
+check_manifest(){
+    actual=$(sha256sum "$1") || return 1
+    [ "${actual%% *}" = "$pin" ]
 }
 
 # Pin both the file list and its contents. Do not source scripts from a transfer.
 verify_files() (
     set -eu
     [ -d "$1" ] && [ ! -L "$1" ] || exit 1
-    cd "$1"
+    cd "$1" || exit 1
     [ -f SHA256SUMS ] && [ ! -L SHA256SUMS ] || exit 1
-    printf '%s  SHA256SUMS\n' "$pin" | sha256sum -c - >/dev/null || exit 1
+    check_manifest SHA256SUMS || exit 1
     links=$(find . -type l -print) || exit 1
     [ -z "$links" ] || exit 1
     sha256sum -c SHA256SUMS >/dev/null || exit 1
@@ -62,7 +68,7 @@ stage_package(){
     trap 'cd / && rm -rf "$work"' EXIT
     trap 'exit 1' HUP INT TERM
     cp "$src/SHA256SUMS" "$work/"
-    printf '%s  %s/SHA256SUMS\n' "$pin" "$work" | sha256sum -c - >/dev/null || die 'Опись изменилась.'
+    check_manifest "$work/SHA256SUMS" || die 'Опись изменилась.'
     while read -r hash name; do
         case "$name" in */*) mkdir -p "$work/${name%/*}" ;; esac
         cp "$src/$name" "$work/$name"
@@ -81,7 +87,10 @@ backup() (
     parent=/opt/peugeot-508-backups
     [ ! -L "$parent" ] || die 'Папка копий является ссылкой.'
     if [ ! -d "$parent" ]; then mkdir "$parent"; fi
-    [ "$(stat -c '%u:%a' "$parent")" = 0:700 ] || die 'Проверьте права папки копий.'
+    # The Wave 4 image provides numeric ls output but no stat utility.
+    meta=$(LC_ALL=C ls -ldn "$parent") || die 'Не удалось прочитать права папки копий.'
+    printf '%s\n' "$meta" | awk 'END {exit !(NR == 1 && $1 == "drwx------" && $3 == "0")}' ||
+        die 'Проверьте права папки копий.'
     b=$(mktemp -d "$parent/$id.XXXXXX")
     printf 'Копия на NAC · %s\n' "$b"
     cd /
@@ -143,12 +152,15 @@ idle(){
     grep -q '^ubi0_51 / ubifs ro,' /proc/mounts &&
     grep -q '^/dev/mmcblk1p2 /mnt/mmc_ovip ext4 ro,' /proc/mounts || return 1
 }
+can_restart(){
+    [ -f /sbin/reboot ] && [ -x /sbin/reboot ]
+}
 restart_if_idle(){
     sync || return 1
     idle || return 1
-    command -v reboot >/dev/null || return 1
+    can_restart || return 1
     printf 'Запрашиваю перезапуск NAC. Дождитесь загрузки, затем проверьте экран.\n'
-    reboot
+    /sbin/reboot
 }
 
 action=install
@@ -160,12 +172,15 @@ case "${1:-}" in
     --verify) action=verify ;;
     *) die 'Доступны --check, --verify и --undo. Без параметров открывается меню.' ;;
 esac
-command -v sha256sum >/dev/null || die 'Нужна команда sha256sum.'
+empty=$(sha256sum /dev/null) || die 'Не удалось запустить sha256sum. Проверьте, что вы в терминале NAC.'
+[ "${empty%% *}" = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ] ||
+    die 'Ошибка самопроверки sha256sum. Установка остановлена.'
 [ ! -L "$root/patches" ] || die 'Проверьте папку patches.'
 for i in 1 2 3 4; do
     choose "$i"
     verify_files "$src" || die "Не совпали файлы $id. Заново скопируйте комплект в двоичном режиме."
 done
+echo 'NAC_508 v1.2.1'
 echo 'Peugeot 508 · все четыре пакета проверены'
 [ "$action" != verify ] || exit 0
 [ "$(id -u)" = 0 ] && [ "$(uname -m)" = armv7l ] || die 'Меню запускают в терминале NAC с правами администратора.'
@@ -229,7 +244,7 @@ read_line
 [ "$line" = "$expected" ] || { echo 'Отменено.'; exit 0; }
 idle || die 'Проверьте USB, обзор, занятость NAC и режим чтения разделов.'
 if [ "$id" != mini-map ]; then
-    command -v reboot >/dev/null || die 'Нет штатной команды перезапуска.'
+    can_restart || die 'Нет штатной команды перезапуска.'
 fi
 stage_package
 inspect

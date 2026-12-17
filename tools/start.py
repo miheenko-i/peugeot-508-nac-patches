@@ -15,10 +15,10 @@ from datetime import datetime
 # SHA256SUMS covers the full NAC payload, including its own README and run.sh.
 # The desktop launcher itself is shipped next to it and never runs on the NAC.
 MANIFESTS = {
-    '06-cluster': '299d771e99835216878320a1fbc16a711a813fcd6e9754f6dc4af072f0e4a231',
-    'mini-map': '61eb561af4ae2b9be0aa0958cb76d1c36f5a27c08b37e52f6587c721b3e41964',
-    'drag': '3b4a3ce4da241b910c71c8e84ed4c9104afcd28a738e3c2a8e6b130715451198',
-    'pinch': 'ecacf7f4bdf2528b6e44e09c0a9e2ebe0be2e95f9c17be138f41234564c8accd',
+    '06-cluster': 'e8e3d9a41c3886f755ef5599e8089940113950f0bffee9c977680b51e57b6aaf',
+    'mini-map': '0c2c5edfcbb5d88643774580912b415cc82029a165d38974cea2188e026787a9',
+    'drag': 'd0dfe4fcb0587b14f37ee074111d754f26c55986160a2b0d975a3ecfe39243d7',
+    'pinch': '30dc31e34e79be7198fff3906a2a95d99d959b24ed16af60940cfd648d4d3782',
 }
 NAMES = {
     '06-cluster': '06 · Навигация на щитке CIROCCO',
@@ -54,14 +54,15 @@ trap 'cd / && rm -rf "$d"' EXIT
 cd "$d"
 umask 022
 tar -xf -
-echo '%s  SHA256SUMS' | sha256sum -c - >/dev/null
+actual=$(sha256sum SHA256SUMS) || exit 12
+[ "${actual%% *}" = '{pin}' ] || { echo 'STOP SHA256SUMS' >&2; exit 12; }
 sha256sum -c SHA256SUMS >/dev/null
-%s
 """
 
 # Only used for install/undo of 06 and the two CarPlay gestures.
 # Never interpret an SSH disconnect as proof that a reboot succeeded.
 AUTO = r"""
+[ -f /sbin/reboot ] && [ -x /sbin/reboot ] || { echo 'STOP /sbin/reboot' >&2; exit 30; }
 if result=$(sh ./run.sh {op}); then
     printf '%s\n' "$result" | sed '/^Restart the NAC manually while parked[.]$/d'
 else
@@ -85,9 +86,9 @@ echo "$usb" | grep -Eq '^[[:space:]]*uint16 0[[:space:]]*$' || exit 38
 sync
 grep -q '^ubi0_51 / ubifs ro,' /proc/mounts &&
 grep -q '^/dev/mmcblk1p2 /mnt/mmc_ovip ext4 ro,' /proc/mounts || exit 40
-command -v reboot >/dev/null || exit 41
+[ -f /sbin/reboot ] && [ -x /sbin/reboot ] || exit 41
 echo P508_REBOOT_REQUEST
-reboot || exit 42
+/sbin/reboot || exit 42
 echo P508_REBOOT_ACCEPTED
 """
 
@@ -99,7 +100,7 @@ def stage_script(module, action):
     else:
         after = 'INSTALLED' if action == 'install' else 'READY'
         body = AUTO.replace('{op}', action).replace('{state}', after)
-    return STAGE % (MANIFESTS[module], body)
+    return STAGE.replace('{pin}', MANIFESTS[module]) + body + '\n'
 
 def require(ok, why):
     if not ok:

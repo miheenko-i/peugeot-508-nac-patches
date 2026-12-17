@@ -18,7 +18,8 @@ class RestartTest(unittest.TestCase):
                                text=True, check=True)
 
     def simulate(self, op='install', result=None, state=None, error=False, busy=False,
-                 mounted=False, projection=False, lock=False, stopped=False, disabled=False):
+                 mounted=False, projection=False, lock=False, stopped=False, disabled=False,
+                 missing_restart=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             # No system tools in PATH except local links for text processing.
@@ -41,12 +42,17 @@ class RestartTest(unittest.TestCase):
             script = script.replace('/run/prohibit_service_start', 'inhibit')
             script = script.replace('/run/framerate-reduction.txt', 'view')
             script = script.replace('/tmp/p508-package.lock', 'lock')
-            script = script.replace('reboot', 'simulate_restart').replace('sync\n', ':\n')
+            script = script.replace('/sbin/reboot', './simulate_restart').replace('sync\n', ':\n')
             script = script.replace('sh ./run.sh ', 'simulate_package ')
             self.assertNotRegex(script, r'\b(reboot|sync|mount|shutdown|sh)\b|/usr/|/sys/|/proc/|/tmp/|/run/')
+            if not missing_restart:
+                (root/'simulate_restart').write_text('#!/bin/sh\necho requested >> log\n')
+                (root/'simulate_restart').chmod(0o700)
             fake = r'''set -eu
+command(){ return 127; }
 simulate_package(){
     if [ "$1" = check ]; then echo "$POST"; return; fi
+    echo ran > package-called
     echo "$RESULT"
     return "$RC"
 }
@@ -55,12 +61,14 @@ simulate_usb(){
     echo "uint16 0"
     if [ "$CONNECTED" = yes ]; then echo "string device"; fi
 }
-simulate_restart(){ echo requested >> log; }
 '''
             env = dict(PATH=str(root), POST=state or after+' 06', RESULT=result or 'OK '+op+' 06',
                        RC='1' if error else '0', CONNECTED='yes' if stopped else 'no')
             rc = subprocess.run(['/bin/sh'], input=fake+script, env=env, cwd=root, text=True,
                                 capture_output=True)
+            if missing_restart:
+                self.assertEqual(rc.returncode, 30)
+                self.assertFalse((root/'package-called').exists())
             if (root/'log').exists():
                 self.assertEqual((root/'log').read_text(),'requested\n')
                 self.assertEqual(rc.returncode, 0, rc.stderr)
@@ -75,7 +83,7 @@ simulate_restart(){ echo requested >> log; }
                 self.assertTrue(self.simulate(op, result='OK '+op+' '+end))
 
     def test_never_request_for_uncertain_state(self):
-        for flags in (dict(error=True), dict(busy=True), dict(mounted=True), dict(projection=True),
+        for flags in (dict(missing_restart=True), dict(error=True), dict(busy=True), dict(mounted=True), dict(projection=True),
                       dict(lock=True), dict(stopped=True), dict(disabled=True),
                       dict(result='INSTALLED 06'), dict(result='READY 06'), dict(result='OK undo 06'),
                       dict(result='!! warning\nOK install 06'), dict(state='READY 06'),

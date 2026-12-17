@@ -65,7 +65,8 @@ class TestNative(unittest.TestCase):
             self.stub('sha256sum', 'exec /usr/bin/shasum -a 256 "$@"')
         self.stub('uname', 'echo armv7l')
         self.stub('id', 'echo 0')
-        self.stub('stat', 'echo 0:700')
+        self.stub('ls', '''[ "$1" = "-ldn" ] && [ -d "$2" ] || exit 1
+if [ -f "$BOX/ls-output" ]; then cat "$BOX/ls-output"; else echo 'drwx------ 2 0 0 304 Dec 15 19:11 backups'; fi''')
         self.stub('df', 'echo "test 111111 222 88888 1%"')
         self.stub('sync', 'exit 0')
         self.stub('simulate_restart', 'echo restart >> "$BOX/actions"')
@@ -94,7 +95,9 @@ class TestNative(unittest.TestCase):
             s = s.replace('pin='+pin,'pin='+digest(sums.encode()))
         self.fake_file('usr/lib/ovip/Conn/libCarPlayAL.so.1.0.0')
         self.fake_file('usr/bin/conn_DigitalIPodOut')
-        s = s.replace('reboot','simulate_restart').replace('/usr/bin/dbus-send', 'simulate_usb')
+        # Wave 4 has sha256sum, but lacks the command builtin and stat.
+        s = 'command(){ echo "command: not found" >&2; return 127; }\n' + s
+        s = s.replace('/sbin/reboot', '"$BOX/bin/simulate_restart"').replace('/usr/bin/dbus-send', 'simulate_usb')
         s = s.replace('    cd /\n','    cd "$BOX"\n')
         for original, stub in [
             ('/etc/os-release','os-release'),('/proc/mounts','mounts'),('/opt/peugeot-508-backups','opt/peugeot-508-backups'),
@@ -137,6 +140,41 @@ class TestNative(unittest.TestCase):
             self.run_menu(bad,fail=True)
         self.assertFalse(self.backups.exists())
         self.assertFalse(self.actions())
+
+    def test_verify_on_reduced_shell(self):
+        output = self.run_menu(args=['--verify'])
+        self.assertIn('все четыре пакета проверены', output)
+        self.assertNotIn('not found', output)
+        self.assertFalse(self.actions())
+        self.assertFalse(self.backups.exists())
+
+    def test_sha256_missing_broken_and_manifest_replaced(self):
+        path = self.bin/'sha256sum'
+        path.rename(self.bin/'real_sha')
+        self.assertIn('sha256sum', self.run_menu('3\nP\n', fail=True))
+        self.stub('sha256sum', 'echo broken')
+        self.assertIn('самопроверки', self.run_menu('3\nP\n', fail=True))
+        (self.bin/'real_sha').replace(path)
+        d = self.cwd/'patches/drag'
+        (d/'run.sh').write_text('exit 0')
+        (d/'SHA256SUMS').write_text(digest(b'exit 0') + '  run.sh\n')
+        self.assertIn('Не совпали', self.run_menu('3\nP\n', fail=True))
+        self.assertFalse(self.actions())
+        self.assertFalse(self.backups.exists())
+
+    def test_backup_requires_private_root_directory(self):
+        for listing in ('drwxr-xr-x 2 0 0', 'drwx------ 2 42 0', 'lrwx------ 2 0 0',
+                        '', 'drwx------ 2 0 0\nextra'):
+            with self.subTest(listing=listing):
+                (self.box/'ls-output').write_text(listing)
+                self.assertIn('права папки копий', self.run_menu('3\nP\n', fail=True))
+                self.assertFalse(self.actions())
+
+    def test_no_restart_binary_stops_before_write(self):
+        (self.bin/'simulate_restart').chmod(0o600)
+        self.assertIn('команды перезапуска', self.run_menu('3\nP\n', fail=True))
+        self.assertFalse(self.actions())
+        self.assertFalse(self.backups.exists())
 
     def test_all_four_install_once_and_undo(self):
         events=[]

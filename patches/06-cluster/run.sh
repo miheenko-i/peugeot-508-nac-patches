@@ -67,7 +67,12 @@ if absent "$six"; then
         fi
     done
     absent "$link" || [ "$(readlink "$link")" = ../nac-unchained.service ] || die 'framework link'
-    [ -f /usr/bin/conn_AndroidAutoProjection.out ] && command -v openssl >/dev/null || die 'dependencies'
+    [ -f /usr/bin/conn_AndroidAutoProjection.out ] || die 'Android Auto missing'
+    # Match the system locations supported by the upstream installer.
+    for bin in /usr/bin/openssl /bin/openssl /usr/sbin/openssl /sbin/openssl; do
+        if [ -f "$bin" ] && [ -x "$bin" ]; then break; fi
+    done
+    [ -f "$bin" ] && [ -x "$bin" ] || die 'OpenSSL missing'
     echo 'READY 06 / verify CIROCCO manually'
     [ "$op" = install ] || exit 0
 else

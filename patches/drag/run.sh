@@ -64,11 +64,22 @@ apply_delta(){
     printf '\010' | dd of="$next" bs=1 seek=387448 conv=notrunc 2>/dev/null
 }
 
+# NAC has no stat. Require one regular root-owned file and retain all mode bits.
+file_attrs(){
+    meta=$(LC_ALL=C ls -ldn "$1") || return 1
+    printf '%s\n' "$meta" | awk 'END {
+        if (NR != 1 || $1 !~ /^-[r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-]$/ ||
+            $3 != "0" || $4 !~ /^[0-9]+$/) exit 1
+        print $1, $3, $4
+    }'
+}
+
 # Only the previously verified input file is replaced. Keep its original inode.
 save=$file.$ext-before
 next=$file.$ext-next
 absent "$next" || die 'staging file exists'
-[ "$(readlink -f "$file")" = "$file" ] && [ "$(stat -c %u "$file")" = 0 ] || die 'unexpected target'
+[ "$(readlink -f "$file")" = "$file" ] || die 'unexpected target'
+original_attrs=$(file_attrs "$file") || die 'unexpected target owner or mode'
 if awk -v f="$file" '$2!="/" && ($2==f || index(f,$2 "/")==1){hit=1} END{exit !hit}' /proc/mounts; then die 'overlay'; fi
 absent "$save" || ok "$save" "$base" || die 'backup mismatch'
 if ok "$file" "$after"; then
@@ -110,7 +121,9 @@ else
     cp -p "$save" "$next"
 fi
 ok "$next" "$new" && ok "$save" "$base" && ok "$file" "$old" || die 'pre-commit checksum'
-[ "$(stat -c '%u:%g:%a' "$next")" = "$(stat -c '%u:%g:%a' "$file")" ] || die 'attributes'
+current_attrs=$(file_attrs "$file") || die 'target attributes'
+next_attrs=$(file_attrs "$next") || die 'staging attributes'
+[ "$current_attrs" = "$original_attrs" ] && [ "$next_attrs" = "$original_attrs" ] || die 'attributes'
 sync
 mv -f "$next" "$file"
 sync
